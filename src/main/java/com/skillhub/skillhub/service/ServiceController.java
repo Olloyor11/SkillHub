@@ -21,7 +21,7 @@ public class ServiceController {
 
 
     @GetMapping("/list")
-    @Operation(summary = "get list of users")
+    @Operation(summary = "get list of services")
 //    @PreAuthorize("hasRole('STAFF') or hasRole('MANAGER') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<List<ServiceResponseDTO>> getAllService() {
         List<ServiceResponseDTO> users = service.getAllService();
@@ -32,7 +32,7 @@ public class ServiceController {
     }
 
     @GetMapping("/{id}")
-    @Operation(summary = "get a user by id")
+    @Operation(summary = "get a service by id")
 //    @PreAuthorize("hasRole('STAFF') or hasRole('MANAGER') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ServiceResponseDTO> getServiceById(@PathVariable Long id) {
         return ResponseEntity.ok(service.getServiceById(id));
@@ -40,7 +40,7 @@ public class ServiceController {
 
 
     @PostMapping("/create")
-    @Operation(summary = "create user")
+    @Operation(summary = "create service")
 //    @PreAuthorize("hasRole('MANAGER') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<ServiceResponseDTO> createService(@Valid @RequestBody ServiceRequestDTO request) {
         ServiceResponseDTO createdService = service.createService(request);
@@ -52,7 +52,7 @@ public class ServiceController {
 
 
     @PutMapping("/{id}")
-    @Operation(summary = "update User by Id")
+    @Operation(summary = "update Service by Id")
 //    @PreAuthorize("hasRole('MANAGER') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<Void> updateService(@Valid @RequestBody ServiceRequestDTO requestDto, @PathVariable Long id){
         service.updateService(requestDto, id);
@@ -61,7 +61,7 @@ public class ServiceController {
 
 
     @DeleteMapping("/{id}")
-    @Operation(summary ="delete User")
+    @Operation(summary ="delete Service")
 //    @PreAuthorize("hasRole('MANAGER') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<Void> deleteService(@PathVariable Long id) {
         service.deleteService(id);

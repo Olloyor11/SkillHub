@@ -31,25 +31,25 @@ public class BookingController {
     }
 
     @GetMapping("/{id}")
-    @Operation(summary = "get a user by id")
+    @Operation(summary = "get a booking by id")
 //    @PreAuthorize("hasRole('STAFF') or hasRole('MANAGER') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<BookingResponseDTO> getBookingById(@PathVariable Long id) {
         return ResponseEntity.ok(service.getBookingById(id));
     }
 
     @PostMapping("/create")
-    @Operation(summary = "create user")
+    @Operation(summary = "create booking")
 //    @PreAuthorize("hasRole('MANAGER') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<BookingResponseDTO> createBooking(@Valid @RequestBody BookingRequestDTO request) {
         BookingResponseDTO createdBooking = service.createBooking(request);
-        URI location = URI.create("/services/" + createdBooking.getId());
+        URI location = URI.create("/bookings/" + createdBooking.getId());
         return ResponseEntity
                 .created(location)
                 .body(createdBooking);
     }
 
     @PutMapping("/{id}")
-    @Operation(summary = "update User by Id")
+    @Operation(summary = "update Booking by Id")
 //    @PreAuthorize("hasRole('MANAGER') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<Void> updateBooking(@Valid @RequestBody BookingRequestDTO requestDto, @PathVariable Long id){
         service.updateBooking(requestDto, id);
@@ -58,7 +58,7 @@ public class BookingController {
 
 
     @DeleteMapping("/{id}")
-    @Operation(summary ="delete User")
+    @Operation(summary ="delete Booking")
 //    @PreAuthorize("hasRole('MANAGER') or hasRole('SUPER_ADMIN')")
     public ResponseEntity<Void> deleteBooking(@PathVariable Long id) {
         service.deleteBooking(id);

@@ -1,5 +1,6 @@
 package com.skillhub.skillhub.booking;
 
+import com.skillhub.skillhub.common.BaseEntity;
 import com.skillhub.skillhub.enums.BookingStatus;
 import com.skillhub.skillhub.service.ServiceEntity;
 import com.skillhub.skillhub.user.UserEntity;
@@ -16,7 +17,7 @@ import java.time.LocalDateTime;
 @Setter
 @NoArgsConstructor
 @Table(name = "bookings")
-public class BookingEntity {
+public class BookingEntity extends BaseEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

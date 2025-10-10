@@ -18,6 +18,9 @@ public class UserRequestDTO {
     @Size(max = 20)
     private String lastName;
 
+//    @Size(max = 20)
+//    private String username;
+
     @NotBlank
     @Size(max = 20)
     private String email;

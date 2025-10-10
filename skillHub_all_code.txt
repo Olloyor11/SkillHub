@@ -1,0 +1,1743 @@
+package com.skillhub.skillhub;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+
+@SpringBootTest
+class SkillHubApplicationTests {
+
+    @Test
+    void contextLoads() {
+    }
+
+}
+package com.skillhub.skillhub.config;
+
+
+import feign.Client;
+import java.security.SecureRandom;
+import java.security.cert.X509Certificate;
+import javax.net.ssl.HostnameVerifier;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSession;
+import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509TrustManager;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+
+@Configuration
+public class SSLSocketClient {
+
+
+    public static SSLSocketFactory getSSLSocketFactory() {
+        try {
+            SSLContext sslContext = SSLContext.getInstance("SSL");
+            sslContext.init(null, getTrustManager(), new SecureRandom());
+            return sslContext.getSocketFactory();
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+
+    private static TrustManager[] getTrustManager() {
+        TrustManager[] trustAllCerts = new TrustManager[]{new X509TrustManager() {
+            @Override
+            public void checkClientTrusted(X509Certificate[] chain, String authType) {
+
+
+            }
+
+
+            @Override
+            public void checkServerTrusted(X509Certificate[] chain, String authType) {
+
+
+            }
+
+
+            @Override
+            public X509Certificate[] getAcceptedIssuers() {
+                return new X509Certificate[]{};
+            }
+        }};
+        return trustAllCerts;
+    }
+
+
+    public static HostnameVerifier getHostnameVerifier() {
+        HostnameVerifier hostnameVerifier = new HostnameVerifier() {
+            @Override
+            public boolean verify(String s, SSLSession sslSession) {
+                return true;
+            }
+        };
+        return hostnameVerifier;
+    }
+}
+package com.skillhub.skillhub.config;
+
+
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.servlet.config.annotation.CorsRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+
+@Configuration
+public class WebMvcConfiguration implements WebMvcConfigurer {
+
+
+    @Override
+    public void addCorsMappings(CorsRegistry corsRegistry) {
+        corsRegistry.addMapping("/**")
+                .allowedMethods("*")
+                .allowedHeaders("*")
+                .allowedOrigins("*");
+    }
+}package com.skillhub.skillhub.config;
+
+
+import io.swagger.v3.oas.models.Components;
+import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.security.SecurityRequirement;
+import io.swagger.v3.oas.models.security.SecurityScheme;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+
+@Configuration
+public class OpenAPI30Configuration {
+
+
+    @Bean
+    public OpenAPI customizeOpenAPI() {
+        final String securitySchemeName = "bearerAuth";
+        return new OpenAPI()
+                .addSecurityItem(new SecurityRequirement().addList(securitySchemeName))
+                .components(new Components().addSecuritySchemes(securitySchemeName,
+                        new SecurityScheme()
+                                .name(securitySchemeName)
+                                .type(SecurityScheme.Type.HTTP)
+                                .scheme("bearer")
+                                .bearerFormat("JWT")));
+    }
+}
+package com.skillhub.skillhub.config;
+
+
+import org.springframework.data.domain.AuditorAware;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import com.skillhub.skillhub.user.UserDetailsImpl;
+
+
+import java.util.Optional;
+
+
+public class CurrentUserAuditorAware implements AuditorAware<Long> {
+
+
+    @Override
+    public Optional<Long> getCurrentAuditor() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+
+
+        if (authentication == null || !authentication.isAuthenticated()) {
+            return Optional.empty();
+        }
+
+
+        Object principal = authentication.getPrincipal();
+        if (principal instanceof UserDetailsImpl) {
+            return Optional.of(((UserDetailsImpl) principal).getId());
+        }
+
+
+        return Optional.empty();
+    }
+}package com.skillhub.skillhub.config;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.data.domain.AuditorAware;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+
+import java.util.Optional;
+
+@Configuration
+public class AuditorConfig {
+
+    @Bean
+    public AuditorAware<Long> auditorProvider() {
+        return () -> {
+            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            if (auth == null || !auth.isAuthenticated()) {
+                return Optional.empty();
+            }
+            Object principal = auth.getPrincipal();
+            // In JwtAuthenticationFilter we set principal = userId (Long) or String userId
+            if (principal instanceof Long) {
+                return Optional.of((Long) principal);
+            }
+            try {
+                return Optional.of(Long.parseLong(String.valueOf(principal)));
+            } catch (Exception ex) {
+                return Optional.empty();
+            }
+        };
+    }
+}
+package com.skillhub.skillhub.security.token.dto;
+
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class LogoutRequest {
+    private Long userId;
+}
+package com.skillhub.skillhub.security.token.dto;
+
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class TokenRefreshRequest {
+    private String refreshToken;
+}// package com.skillhub.skillhub.security.token;
+package com.skillhub.skillhub.security.token;
+
+import com.skillhub.skillhub.user.UserEntity;
+import jakarta.persistence.*;
+import java.time.Instant;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+import org.springframework.data.jpa.domain.support.AuditingEntityListener;
+
+@Getter
+@Setter
+@Entity
+@NoArgsConstructor
+@Table(name = "refresh_tokens", uniqueConstraints = @UniqueConstraint(columnNames = "token_hash"))
+@EntityListeners(AuditingEntityListener.class)
+public class RefreshToken {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "refresh_tokens_gen")
+    @SequenceGenerator(name = "refresh_tokens_gen", sequenceName = "refresh_tokens_seq", allocationSize = 1)
+    private Long id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "user_id")
+    private UserEntity user;
+
+    // store hashed token to avoid leaking plaintext tokens on DB dump
+    @Column(name = "token_hash", nullable = false, unique = true, length = 128)
+    private String tokenHash;
+
+    @Column(name = "created_at", nullable = false)
+    private Instant createdAt;
+
+    @Column(name = "expires_at", nullable = false)
+    private Instant expiresAt;
+
+    @Column(name = "revoked", nullable = false)
+    private boolean revoked = false;
+
+    @Column(name = "user_agent")
+    private String userAgent;
+
+    @Column(name = "ip_address")
+    private String ip;
+}
+package com.skillhub.skillhub.security.token;
+
+import com.skillhub.skillhub.user.UserEntity;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Optional;
+
+@Repository
+public interface RefreshTokenRepository extends JpaRepository<RefreshToken, Long> {
+    Optional<RefreshToken> findByTokenHash(String tokenHash);
+
+    @Modifying
+    @Transactional
+    void deleteByUser(UserEntity user);
+}
+
+package com.skillhub.skillhub.security.token;
+
+import com.skillhub.skillhub.user.UserEntity;
+import com.skillhub.skillhub.user.UserRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.Optional;
+
+@Service
+@RequiredArgsConstructor
+public class RefreshTokenService {
+
+    @Value("${jwt.refresh-expiration-ms:604800000}") // default 7d
+    private long refreshTokenDurationMs;
+
+    private final RefreshTokenRepository refreshTokenRepository;
+    private final UserRepository userRepository;
+
+    private static final SecureRandom secureRandom = new SecureRandom();
+
+    public record CreatedToken(String plainToken, Instant expiresAt) {}
+
+    public CreatedToken createRefreshToken(Long userId, String userAgent, String ip) {
+        UserEntity user = userRepository.findById(userId)
+                .orElseThrow(() -> new IllegalArgumentException("User not found: " + userId));
+
+        String plain = generateSecureToken();
+        String hash = sha256(plain);
+
+        RefreshToken entity = new RefreshToken();
+        entity.setUser(user);
+        entity.setTokenHash(hash);
+        entity.setCreatedAt(Instant.now());
+        entity.setExpiresAt(Instant.now().plusMillis(refreshTokenDurationMs));
+        entity.setUserAgent(userAgent);
+        entity.setIp(ip);
+        entity.setRevoked(false);
+
+        refreshTokenRepository.save(entity);
+        return new CreatedToken(plain, entity.getExpiresAt());
+    }
+
+    /**
+     * Verify, revoke the old token and create a new one (rotation).
+     * Returns new plain token.
+     */
+    @Transactional
+    public CreatedToken rotateRefreshToken(String plainToken, String userAgent, String ip) {
+        String hash = sha256(plainToken);
+        RefreshToken existing = refreshTokenRepository.findByTokenHash(hash)
+                .orElseThrow(() -> new IllegalArgumentException("Refresh token not found"));
+
+        if (existing.isRevoked() || existing.getExpiresAt().isBefore(Instant.now())) {
+            // ensure delete for safety
+            existing.setRevoked(true);
+            refreshTokenRepository.save(existing);
+            throw new IllegalStateException("Refresh token expired or revoked");
+        }
+
+        // revoke old
+        existing.setRevoked(true);
+        refreshTokenRepository.save(existing);
+
+        // create new token
+        return createRefreshToken(existing.getUser().getId(), userAgent, ip);
+    }
+
+    @Transactional
+    public void revokeAllForUser(Long userId) {
+        UserEntity user = userRepository.findById(userId)
+                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+        refreshTokenRepository.deleteByUser(user);
+    }
+
+    public Optional<RefreshToken> findByPlainToken(String plainToken) {
+        return refreshTokenRepository.findByTokenHash(sha256(plainToken));
+    }
+
+    private static String generateSecureToken() {
+        byte[] bytes = new byte[48];
+        secureRandom.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    private static String sha256(String plain) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(plain.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(2 * digest.length);
+            for (byte b : digest) {
+                sb.append(String.format("%02x", b & 0xff));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+}
+
+package com.skillhub.skillhub.security;
+
+import io.jsonwebtoken.*;
+import io.jsonwebtoken.security.Keys;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+import java.security.Key;
+import java.util.Date;
+
+@Component
+public class JwtUtil {
+
+    private final Key key;
+    private final long expirationMs;
+
+    public JwtUtil(@Value("${jwt.secret}") String secret,
+                   @Value("${jwt.expiration-ms}") long expirationMs) {
+        this.key = Keys.hmacShaKeyFor(secret.getBytes());
+        this.expirationMs = expirationMs;
+    }
+
+    public String generateToken(Long userId, String email, String role) {
+        Date now = new Date();
+        return Jwts.builder()
+                .setSubject(String.valueOf(userId))
+                .claim("email", email)
+                .claim("role", role)
+                .setIssuedAt(now)
+                .setExpiration(new Date(now.getTime() + expirationMs))
+                .signWith(key, SignatureAlgorithm.HS256)
+                .compact();
+    }
+
+    public boolean validateToken(String token) {
+        try {
+            Jwts.parserBuilder().setSigningKey(key).build().parseClaimsJws(token);
+            return true;
+        } catch (JwtException ex) {
+            return false;
+        }
+    }
+
+    public Claims getClaims(String token) {
+        return Jwts.parserBuilder().setSigningKey(key).build().parseClaimsJws(token).getBody();
+    }
+}
+
+package com.skillhub.skillhub.security;
+
+import lombok.RequiredArgsConstructor;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+
+@Configuration
+@RequiredArgsConstructor
+@EnableMethodSecurity(prePostEnabled = true)
+public class SecurityConfig {
+
+    private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final CustomUserDetailsService userDetailsService;
+    private final RestAuthEntryPoint restAuthEntryPoint;
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+        http
+                .csrf(csrf -> csrf.disable())
+                .exceptionHandling(handler -> handler.authenticationEntryPoint(restAuthEntryPoint))
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/auth/**", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
+                        .anyRequest().authenticated()
+                )
+                .authenticationProvider(daoAuthenticationProvider())
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+
+        return http.build();
+    }
+
+    @Bean
+    public DaoAuthenticationProvider daoAuthenticationProvider() {
+        DaoAuthenticationProvider prov = new DaoAuthenticationProvider();
+        prov.setUserDetailsService(userDetailsService);
+        prov.setPasswordEncoder(passwordEncoder());
+        return prov;
+    }
+
+    // Expose AuthenticationManager to be injected into controllers/services
+    @Bean
+    public AuthenticationManager authenticationManager(AuthenticationConfiguration authConfig) throws Exception {
+        return authConfig.getAuthenticationManager();
+    }
+
+    @Bean
+    public PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder();
+    }
+}
+
+package com.skillhub.skillhub.security;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.web.AuthenticationEntryPoint;
+import org.springframework.stereotype.Component;
+import java.io.IOException;
+import java.util.Map;
+
+@Component
+public class RestAuthEntryPoint implements AuthenticationEntryPoint {
+
+    private final ObjectMapper mapper = new ObjectMapper();
+
+    @Override
+    public void commence(HttpServletRequest request, HttpServletResponse response,
+                         AuthenticationException authException) throws IOException {
+        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+        response.setContentType("application/json");
+        mapper.writeValue(response.getOutputStream(), Map.of(
+                "status", HttpServletResponse.SC_UNAUTHORIZED,
+                "error", "Unauthorized",
+                "message", authException.getMessage(),
+                "path", request.getServletPath()
+        ));
+    }
+}
+package com.skillhub.skillhub.security;
+
+import io.jsonwebtoken.Claims;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import lombok.RequiredArgsConstructor;
+import org.springframework.lang.NonNull;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Component;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+import java.io.IOException;
+import java.util.List;
+
+@Component
+@RequiredArgsConstructor
+public class JwtAuthenticationFilter extends OncePerRequestFilter {
+
+    private final JwtUtil jwtUtil;
+    private final CustomUserDetailsService userDetailsService;
+
+    @Override
+    protected void doFilterInternal(@NonNull HttpServletRequest request,
+                                    @NonNull HttpServletResponse response,
+                                    @NonNull FilterChain filterChain) throws ServletException, IOException {
+
+        final String authHeader = request.getHeader("Authorization");
+        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+            filterChain.doFilter(request, response);
+            return;
+        }
+
+        final String token = authHeader.substring(7);
+        if (!jwtUtil.validateToken(token)) {
+            filterChain.doFilter(request, response);
+            return;
+        }
+
+        Claims claims = jwtUtil.getClaims(token);
+        Long userId = Long.valueOf(claims.getSubject());
+        String role = claims.get("role", String.class);
+
+        var authorities = List.of(new SimpleGrantedAuthority("ROLE_" + role));
+        var auth = new UsernamePasswordAuthenticationToken(userId, null, authorities);
+        SecurityContextHolder.getContext().setAuthentication(auth);
+
+        filterChain.doFilter(request, response);
+    }
+}
+package com.skillhub.skillhub.security;
+
+import com.skillhub.skillhub.user.UserEntity;
+import com.skillhub.skillhub.user.UserRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.userdetails.*;
+import org.springframework.stereotype.Service;
+
+@Service
+@RequiredArgsConstructor
+public class CustomUserDetailsService implements UserDetailsService {
+
+    private final UserRepository userRepository;
+
+    @Override
+    public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException {
+        UserEntity user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new UsernameNotFoundException("User not found: " + email));
+        return org.springframework.security.core.userdetails.User.builder()
+                .username(user.getEmail())
+                .password(user.getPassword())
+                .roles(user.getRole().name())
+                .build();
+    }
+}
+
+package com.skillhub.skillhub.auth;
+
+import com.skillhub.skillhub.security.JwtUtil;
+import com.skillhub.skillhub.security.token.RefreshTokenService;
+import com.skillhub.skillhub.security.token.dto.LogoutRequest;
+import com.skillhub.skillhub.security.token.dto.TokenRefreshRequest;
+import com.skillhub.skillhub.user.UserEntity;
+import com.skillhub.skillhub.user.UserRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.Map;
+import java.util.Optional;
+
+@RestController
+@RequestMapping("/auth")
+@RequiredArgsConstructor
+public class AuthController {
+
+    private final AuthenticationManager authenticationManager;
+    private final UserRepository userRepository;
+    private final RefreshTokenService refreshTokenService;
+    private final JwtUtil jwtUtil;
+
+    @PostMapping("/login")
+    public ResponseEntity<?> login(@RequestBody AuthRequest request, @RequestHeader(value="User-Agent", required=false) String ua) {
+        authenticationManager.authenticate(
+                new UsernamePasswordAuthenticationToken(request.getEmail(), request.getPassword())
+        );
+
+        UserEntity user = userRepository.findByEmail(request.getEmail())
+                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+
+        String accessToken = jwtUtil.generateToken(user.getId(), user.getEmail(), user.getRole().name());
+        var created = refreshTokenService.createRefreshToken(user.getId(), ua, null);
+
+        // NOTE: Consider sending refresh token as HttpOnly cookie (recommended for browser apps).
+        return ResponseEntity.ok(Map.of(
+                "accessToken", accessToken,
+                "refreshToken", created.plainToken(),
+                "expiresAt", created.expiresAt().toString()
+        ));
+    }
+
+    @PostMapping("/refresh")
+    public ResponseEntity<?> refresh(@RequestBody TokenRefreshRequest req, @RequestHeader(value="User-Agent", required=false) String ua) {
+        // rotate and issue new access token + refresh token
+        var newRefresh = refreshTokenService.rotateRefreshToken(req.getRefreshToken(), ua, null);
+
+        // find the user by the old token (rotate returned new token, but we need user id)
+        var maybe = refreshTokenService.findByPlainToken(newRefresh.plainToken());
+        // The rotated flow above returns new token tied to user via the service,
+        // but for simplicity we can locate the user by rotating process returned new token's user via a different method,
+        // OR, simpler: return both tokens and client uses access token.
+        // For brevity in this snippet, we forward the access token by loading user email from DB:
+        // (Better approach: have rotateRefreshToken return the user id / entity as well.)
+        // We'll lookup user by rotating token via DB (find by hash) — omitted here for brevity.
+
+        // For clarity: let's find user by token hash
+        var rtOptional = refreshTokenService.findByPlainToken(newRefresh.plainToken());
+        if (rtOptional.isEmpty()) {
+            return ResponseEntity.status(401).body(Map.of("error", "Invalid refresh"));
+        }
+        Long userId = rtOptional.get().getUser().getId();
+        UserEntity user = userRepository.findById(userId).orElseThrow();
+        String accessToken = jwtUtil.generateToken(user.getId(), user.getEmail(), user.getRole().name());
+
+        return ResponseEntity.ok(Map.of(
+                "accessToken", accessToken,
+                "refreshToken", newRefresh.plainToken(),
+                "expiresAt", newRefresh.expiresAt().toString()
+        ));
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<?> logout(@RequestBody LogoutRequest req) {
+        refreshTokenService.revokeAllForUser(req.getUserId());
+        return ResponseEntity.ok(Map.of("message", "Logged out"));
+    }
+}
+
+package com.skillhub.skillhub.auth;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+@Getter @AllArgsConstructor
+public class AuthResponse {
+    private String token;
+}
+
+package com.skillhub.skillhub.auth;
+import lombok.Getter;
+import lombok.Setter;
+@Getter @Setter
+public class AuthRequest {
+    private String email;
+    private String password;
+}
+package com.skillhub.skillhub.booking.dto;
+
+import com.skillhub.skillhub.enums.BookingStatus;
+import jakarta.validation.constraints.NotNull;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.Setter;
+
+import java.time.LocalDateTime;
+
+@Getter
+@Setter
+@RequiredArgsConstructor
+public class BookingResponseDTO {
+
+    private Long id;
+    private LocalDateTime bookingDate;
+    private BookingStatus status;
+    private Long userId;
+    private Long serviceId;
+
+
+}
+package com.skillhub.skillhub.booking.dto;
+
+import com.skillhub.skillhub.enums.BookingStatus;
+import jakarta.validation.constraints.NotNull;
+import java.time.LocalDateTime;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class BookingRequestDTO {
+
+    @NotNull
+    private LocalDateTime bookingDate;
+
+    @NotNull
+    private BookingStatus status;
+
+    @NotNull
+    private Long userId;
+
+    @NotNull
+    private Long serviceId;
+}
+package com.skillhub.skillhub.booking;
+
+
+import com.skillhub.skillhub.booking.dto.BookingRequestDTO;
+import com.skillhub.skillhub.booking.dto.BookingResponseDTO;
+
+import java.util.List;
+
+public interface BookingService {
+
+
+    BookingResponseDTO createBooking(BookingRequestDTO request);
+
+    List<BookingResponseDTO> getAllBookings();
+
+
+    BookingResponseDTO getBookingById(Long id);
+
+    void deleteBooking(Long id);
+
+    void updateBooking(BookingRequestDTO requestDto, Long id);
+    }
+
+
+
+package com.skillhub.skillhub.booking;
+
+import com.skillhub.skillhub.common.BaseEntity;
+import com.skillhub.skillhub.enums.BookingStatus;
+import com.skillhub.skillhub.service.ServiceEntity;
+import com.skillhub.skillhub.user.UserEntity;
+import jakarta.persistence.*;
+import jakarta.validation.constraints.NotNull;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+import java.time.LocalDateTime;
+
+@Entity
+@Getter
+@Setter
+@NoArgsConstructor
+@Table(name = "bookings")
+public class BookingEntity extends BaseEntity {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @NotNull
+    @Column(name = "booking_date", nullable = false)
+    private LocalDateTime bookingDate;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status", nullable = false)
+    private BookingStatus status;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "user_id", nullable = false)
+    private UserEntity user;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "service_id", nullable = false)
+    private ServiceEntity service;
+}
+package com.skillhub.skillhub.booking;
+
+import com.skillhub.skillhub.booking.dto.BookingRequestDTO;
+import com.skillhub.skillhub.booking.dto.BookingResponseDTO;
+import com.skillhub.skillhub.user.UserEntity;
+import com.skillhub.skillhub.service.ServiceEntity;
+
+public class BookingMapper {
+
+    public static BookingEntity toEntity(BookingRequestDTO dto, UserEntity user, ServiceEntity service) {
+        if (dto == null) return null;
+
+        BookingEntity booking = new BookingEntity();
+        booking.setBookingDate(dto.getBookingDate());
+        booking.setStatus(dto.getStatus());
+        booking.setUser(user);
+        booking.setService(service);
+
+        return booking;
+    }
+
+    public static BookingResponseDTO toDTO(BookingEntity booking) {
+        if (booking == null) return null;
+
+        BookingResponseDTO dto = new BookingResponseDTO();
+        dto.setId(booking.getId());
+        dto.setBookingDate(booking.getBookingDate());
+        dto.setStatus(booking.getStatus());
+        dto.setUserId(booking.getUser().getId());
+        dto.setServiceId(booking.getService().getId());
+
+        return dto;
+    }
+}
+package com.skillhub.skillhub.booking;
+
+import com.skillhub.skillhub.booking.dto.BookingRequestDTO;
+import com.skillhub.skillhub.booking.dto.BookingResponseDTO;
+import io.swagger.v3.oas.annotations.Operation;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+
+import java.net.URI;
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/bookings")
+@RequiredArgsConstructor
+public class BookingController {
+
+    private final BookingService service;
+
+    @GetMapping("/list")
+    @Operation(summary = "get list of bookings")
+    @PreAuthorize("hasRole('STAFF') or hasRole('MANAGER') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<List<BookingResponseDTO>> getAllBookings() {
+        List<BookingResponseDTO> users = service.getAllBookings();
+        if (users.isEmpty()) {
+            return ResponseEntity.noContent().build();
+        }
+        return ResponseEntity.ok(users);
+    }
+
+    @GetMapping("/{id}")
+    @Operation(summary = "get a booking by id")
+    @PreAuthorize("hasRole('STAFF') or hasRole('MANAGER') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<BookingResponseDTO> getBookingById(@PathVariable Long id) {
+        return ResponseEntity.ok(service.getBookingById(id));
+    }
+
+    @PostMapping("/create")
+    @Operation(summary = "create booking")
+    @PreAuthorize("hasRole('MANAGER') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<BookingResponseDTO> createBooking(@Valid @RequestBody BookingRequestDTO request) {
+        BookingResponseDTO createdBooking = service.createBooking(request);
+        URI location = URI.create("/bookings/" + createdBooking.getId());
+        return ResponseEntity
+                .created(location)
+                .body(createdBooking);
+    }
+
+    @PutMapping("/{id}")
+    @Operation(summary = "update Booking by Id")
+    @PreAuthorize("hasRole('MANAGER') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<Void> updateBooking(@Valid @RequestBody BookingRequestDTO requestDto, @PathVariable Long id){
+        service.updateBooking(requestDto, id);
+        return ResponseEntity.status(HttpStatus.OK).build();
+    }
+
+
+    @DeleteMapping("/{id}")
+    @Operation(summary ="delete Booking")
+    @PreAuthorize("hasRole('MANAGER') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<Void> deleteBooking(@PathVariable Long id) {
+        service.deleteBooking(id);
+        return ResponseEntity.status(HttpStatus.OK).build();
+    }
+
+}
+
+package com.skillhub.skillhub.booking;
+
+import com.skillhub.skillhub.booking.dto.BookingRequestDTO;
+import com.skillhub.skillhub.booking.dto.BookingResponseDTO;
+import com.skillhub.skillhub.service.ServiceEntity;
+import com.skillhub.skillhub.service.ServiceRepository;
+import com.skillhub.skillhub.user.UserEntity;
+import com.skillhub.skillhub.user.UserRepository;
+import jakarta.persistence.EntityNotFoundException;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+
+import java.util.List;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+public class BookingServiceImpl implements BookingService {
+
+    private final BookingRepository bookingRepository;
+    private final ServiceRepository serviceRepository;
+    private final UserRepository userRepository;
+
+    @Override
+    public BookingResponseDTO createBooking(BookingRequestDTO request) {
+        UserEntity user = userRepository.findById(request.getUserId()).orElseThrow(() ->
+                new EntityNotFoundException("User not found"));
+        ServiceEntity service = serviceRepository.findById(request.getServiceId()).orElseThrow(() ->
+                new EntityNotFoundException("Service not found"));
+
+        BookingEntity booking = BookingMapper.toEntity(request, user, service);
+        BookingEntity saved = bookingRepository.save(booking);
+
+        return BookingMapper.toDTO(saved);
+    }
+
+    @Override
+    public List<BookingResponseDTO> getAllBookings() {
+        return bookingRepository.findAll()
+                .stream()
+                .map(BookingMapper::toDTO)
+                .collect(Collectors.toList());
+
+    }
+
+    @Override
+    public BookingResponseDTO getBookingById(Long id) {
+        BookingEntity booking = bookingRepository.findById(id)
+                .orElseThrow(() -> new EntityNotFoundException("Booking not found"));
+        return BookingMapper.toDTO(booking);
+    }
+
+    @Override
+    public void updateBooking(BookingRequestDTO requestDto, Long id) {
+        BookingEntity booking = bookingRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Booking not found with id: " + id));
+
+        // Update only editable fields (e.g. date/time/service)
+        if (requestDto.getBookingDate() != null) {
+            booking.setBookingDate(requestDto.getBookingDate());
+        }
+
+        if (requestDto.getServiceId() != null) {
+            var service = serviceRepository.findById(requestDto.getServiceId())
+                    .orElseThrow(() -> new RuntimeException("Service not found with id: " + requestDto.getServiceId()));
+            booking.setService(service);
+        }
+
+        // Status is not updated here — it’s controlled by admin later
+        bookingRepository.save(booking);
+    }
+
+
+    @Override
+    public void deleteBooking(Long id) {
+        if (!bookingRepository.existsById(id)) {
+            throw new EntityNotFoundException("Booking not Found" + id);
+
+        }
+        bookingRepository.deleteById(id);
+
+    }
+
+
+}package com.skillhub.skillhub.booking;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public interface BookingRepository extends JpaRepository<BookingEntity, Long> {
+}
+package com.skillhub.skillhub.enums;
+
+public enum BookingStatus {
+    PENDING,
+    CONFIRMED,
+    CANCELED
+}
+package com.skillhub.skillhub.enums;
+
+public enum ServiceStatus {
+    AVAILABLE,
+    UNAVAILABLE,
+    PENDING,
+    COMPLETED
+}
+
+package com.skillhub.skillhub.enums;
+
+public enum Role {
+    SUPER_ADMIN,
+    MANAGER,
+    STAFF,
+    CUSTOMER
+}
+package com.skillhub.skillhub.user.dto;
+
+import com.skillhub.skillhub.enums.Role;
+import lombok.Getter;
+import lombok.Setter;
+
+import java.time.LocalDateTime;
+
+@Getter
+@Setter
+public class UserResponseDTO {
+    private Long id;
+    private String firstName;
+    private String lastName;
+//    private String username;
+    private String email;
+    private Role role;
+
+    private LocalDateTime createdAt;
+    private LocalDateTime updatedAt;
+    private Long createdBy;
+    private Long updatedBy;
+
+}
+package com.skillhub.skillhub.user.dto;
+
+import com.skillhub.skillhub.enums.Role;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class UserRequestDTO {
+
+    @NotBlank
+    @Size(max = 20)
+    private String firstName;
+
+    @NotBlank
+    @Size(max = 20)
+    private String lastName;
+
+//    @Size(max = 20)
+//    private String username;
+
+    @NotBlank
+    @Size(max = 20)
+    private String email;
+
+    @NotBlank
+    @Size(min = 4, max = 100)
+    private String password;
+
+    private Role role;
+}
+package com.skillhub.skillhub.user;
+
+import com.skillhub.skillhub.user.dto.UserRequestDTO;
+import com.skillhub.skillhub.user.dto.UserResponseDTO;
+
+import java.util.List;
+
+public interface UserService {
+    List<UserResponseDTO> getAllUsers();
+    UserResponseDTO getUserById(Long id);
+    UserResponseDTO createUser(UserRequestDTO request);
+    UserResponseDTO updateUser(Long id, UserRequestDTO request);
+    void deleteUser(Long id);
+}
+package com.skillhub.skillhub.user;
+
+import com.skillhub.skillhub.booking.BookingEntity;
+import com.skillhub.skillhub.common.BaseEntity;
+import com.skillhub.skillhub.enums.Role;
+import jakarta.persistence.*;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+import org.springframework.data.jpa.domain.support.AuditingEntityListener;
+
+import java.util.ArrayList;
+import java.util.List;
+
+
+@Entity
+@Getter
+@Setter
+@NoArgsConstructor
+@Table(name = "users", uniqueConstraints = @UniqueConstraint(columnNames = "email"))
+@EntityListeners(AuditingEntityListener.class)
+public class UserEntity extends BaseEntity {
+    private static final String GENERATOR_NAME = "users_gen";
+    private static final String SEQUENCE_NAME = "users_seq";
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = GENERATOR_NAME)
+    @SequenceGenerator(name = GENERATOR_NAME, sequenceName = SEQUENCE_NAME, allocationSize = 1)
+    private Long id;
+
+    @NotBlank
+    @Size(max = 20)
+    @Column(name = "first_name", nullable = false, length = 20)
+    private String firstName;
+
+    @NotBlank
+    @Size(max = 20)
+    @Column(name = "last_name", nullable = false, length = 20)
+    private String lastName;
+
+//    @Size(max = 20)
+//    @Column(name = "username", nullable = false, length = 20)
+//    private String username;
+
+    @Email
+    @NotBlank
+    @Column(name = "email", unique = true)
+    private String email;
+
+    @NotBlank
+    @Size(min = 4, max = 100)
+    @Column(name = "password", nullable = false, length = 100)
+    private String password;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "role", nullable = false)
+    private Role role;
+
+    @OneToMany(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<BookingEntity> bookings = new ArrayList<>();
+
+
+}
+
+package com.skillhub.skillhub.user;
+
+import com.skillhub.skillhub.user.dto.UserRequestDTO;
+import com.skillhub.skillhub.user.dto.UserResponseDTO;
+
+public class UserMapper {
+    public static UserEntity toEntity (UserRequestDTO dto){
+        if (dto == null) return null;
+
+        UserEntity user = new UserEntity();
+        user.setFirstName(dto.getFirstName());
+        user.setLastName(dto.getLastName());
+        user.setEmail(dto.getEmail());
+        user.setPassword(dto.getPassword());
+        user.setRole(dto.getRole());
+        return user;
+    }
+
+    public static UserResponseDTO todDTO (UserEntity user){
+
+        if (user == null) return null;
+
+        UserResponseDTO dto = new UserResponseDTO();
+        dto.setId(user.getId());
+        dto.setFirstName(user.getFirstName());
+        dto.setLastName(user.getLastName());
+        dto.setEmail(user.getEmail());
+        dto.setRole(user.getRole());
+
+        dto.setCreatedAt(user.getCreatedAt());
+        dto.setUpdatedAt(user.getUpdatedAt());
+        dto.setCreatedBy(user.getCreatedBy());
+        dto.setUpdatedBy(user.getUpdatedBy());
+
+
+        return dto;
+
+    }
+}
+package com.skillhub.skillhub.user;
+
+import com.skillhub.skillhub.user.dto.UserRequestDTO;
+import com.skillhub.skillhub.user.dto.UserResponseDTO;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+
+import java.util.List;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+public class UserServiceImpl implements UserService {
+
+    private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
+
+    @Override
+    public UserResponseDTO createUser(UserRequestDTO request) {
+        if (userRepository.findByEmail(request.getEmail()).isPresent()) {
+            throw new RuntimeException("Email already in use");
+        }
+        UserEntity user = new UserEntity();
+        user.setFirstName(request.getFirstName());
+        user.setLastName(request.getLastName());
+        user.setEmail(request.getEmail());
+        user.setPassword(passwordEncoder.encode(request.getPassword()));
+        user.setRole(request.getRole());
+        return mapToResponseDTO(userRepository.save(user));
+    }
+
+    @Override
+    public List<UserResponseDTO> getAllUsers() {
+        return userRepository.findAll()
+                .stream()
+                .map(this::mapToResponseDTO)
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    public UserResponseDTO getUserById(Long id) {
+        UserEntity user = userRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("User not found with ID: " + id));
+        return mapToResponseDTO(user);
+    }
+
+
+    @Override
+    public UserResponseDTO updateUser(Long id, UserRequestDTO request) {
+        UserEntity user = userRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("User not found with ID: " + id));
+
+        user.setFirstName(request.getFirstName());
+        user.setLastName(request.getLastName());
+        user.setEmail(request.getEmail());
+        if (request.getPassword() != null && !request.getPassword().isBlank()) {
+            user.setPassword(passwordEncoder.encode(request.getPassword()));
+        }
+        user.setRole(request.getRole());
+
+        return mapToResponseDTO(userRepository.save(user));
+    }
+
+    @Override
+    public void deleteUser(Long id) {
+        if (!userRepository.existsById(id)) {
+            throw new RuntimeException("User not found with ID: " + id);
+        }
+        userRepository.deleteById(id);
+    }
+
+    private UserResponseDTO mapToResponseDTO(UserEntity user) {
+        UserResponseDTO dto = new UserResponseDTO();
+        dto.setId(user.getId());
+        dto.setFirstName(user.getFirstName());
+        dto.setLastName(user.getLastName());
+        dto.setEmail(user.getEmail());
+        dto.setRole(user.getRole());
+        return dto;
+    }
+}
+package com.skillhub.skillhub.user;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import java.util.Optional;
+
+public interface UserRepository extends JpaRepository<UserEntity, Long> {
+    Optional<UserEntity> findByEmail(String email);
+}package com.skillhub.skillhub.user;
+
+import com.skillhub.skillhub.user.dto.UserRequestDTO;
+import com.skillhub.skillhub.user.dto.UserResponseDTO;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+
+import java.net.URI;
+import java.util.List;
+
+@RestController
+@RequestMapping("/users")
+@RequiredArgsConstructor
+@Tag(name = "users")
+public class UserController {
+
+    private final UserService userService;
+
+    @GetMapping("/list")
+    @Operation(summary = "get list of users")
+    @PreAuthorize("hasRole('STAFF') or hasRole('MANAGER') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<List<UserResponseDTO>> getAllUsers() {
+        List<UserResponseDTO> users = userService.getAllUsers();
+        if (users.isEmpty()) {
+            return ResponseEntity.noContent().build();
+        }
+        return ResponseEntity.ok(users);
+    }
+
+    @GetMapping("/{id}")
+    @Operation(summary = "get a user by id")
+    @PreAuthorize("hasRole('STAFF') or hasRole('MANAGER') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<UserResponseDTO> getUserById(@PathVariable Long id) {
+        return ResponseEntity.ok(userService.getUserById(id));
+    }
+
+    @PostMapping("/create")
+    @Operation(summary = "create user")
+    @PreAuthorize("hasRole('MANAGER') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<UserResponseDTO> createUser(@Valid @RequestBody UserRequestDTO request) {
+        UserResponseDTO createdUser = userService.createUser(request);
+        URI location = URI.create("/users/" + createdUser.getId());
+        return ResponseEntity
+                .created(location)
+                .body(createdUser);
+    }
+
+    @PutMapping("/{id}")
+    @Operation(summary = "update User by Id")
+    @PreAuthorize("hasRole('MANAGER') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<Void> updateUser(@Valid @RequestBody UserRequestDTO requestDto, @PathVariable Long id){
+        userService.updateUser(id, requestDto);
+        return ResponseEntity.status(HttpStatus.OK).build();
+    }
+
+
+    @DeleteMapping("/{id}")
+    @Operation(summary ="delete User")
+    @PreAuthorize("hasRole('MANAGER') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<Void> deleteUser(@PathVariable Long id) {
+        userService.deleteUser(id);
+        return ResponseEntity.status(HttpStatus.OK).build();
+    }
+}
+package com.skillhub.skillhub.common;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.MappedSuperclass;
+import lombok.Getter;
+import lombok.Setter;
+import org.springframework.data.annotation.CreatedBy;
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.annotation.LastModifiedBy;
+import org.springframework.data.annotation.LastModifiedDate;
+import java.time.LocalDateTime;
+
+@Getter
+@Setter
+@MappedSuperclass
+public class BaseEntity {
+
+    @CreatedDate
+    @Column(name = "created_at", updatable = false)
+    private LocalDateTime createdAt;
+
+    @LastModifiedDate
+    @Column(name = "updated_at")
+    private LocalDateTime updatedAt;
+
+    @Column(name = "deleted_at")
+    private LocalDateTime deletedAt;
+
+    @CreatedBy
+    @Column(name = "created_by", updatable = false)
+    private Long createdBy;
+
+    @LastModifiedBy
+    @Column(name = "updated_by")
+    private Long updatedBy;
+
+    @Column(name = "deleted_by")
+    private Long deletedBy;
+}
+package com.skillhub.skillhub.common;
+
+import lombok.Getter;
+import lombok.Setter;
+
+import java.time.LocalDateTime;
+
+@Getter
+@Setter
+public class BaseResponseDTO {
+
+    private LocalDateTime createdAt;
+    private LocalDateTime updatedAt;
+    private LocalDateTime deletedAt;
+    private Long createdBy;
+    private Long updatedBy;
+    private Long deletedBy;
+    private String createdByName;
+    private String updatedByName;
+    private String deletedByName;
+}
+package com.skillhub.skillhub;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.data.jpa.repository.config.EnableJpaAuditing;
+
+@SpringBootApplication
+@EnableJpaAuditing(auditorAwareRef = "auditorProvider")
+public class SkillHubApplication {
+    public static void main(String[] args) {
+        SpringApplication.run(SkillHubApplication.class, args);
+    }
+}
+package com.skillhub.skillhub.service.dto;
+
+import com.skillhub.skillhub.enums.ServiceStatus;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class ServiceResponseDTO {
+
+    private Long id;
+    private String name;
+    private String description;
+    private Double price;
+    private String duration;
+    private ServiceStatus status;
+}
+package com.skillhub.skillhub.service.dto;
+
+import com.skillhub.skillhub.enums.ServiceStatus;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import lombok.Getter;
+import lombok.Setter;
+
+@Getter
+@Setter
+public class ServiceRequestDTO {
+
+    @NotBlank
+    private String name;
+
+    @NotBlank
+    private String description;
+
+    @NotNull
+    private Double price;
+
+    @NotBlank
+    private String duration;
+
+    @NotNull
+    private ServiceStatus status;
+}
+package com.skillhub.skillhub.service;
+//id, userId, serviceId, bookingDate, status, createdAt
+
+import com.skillhub.skillhub.common.BaseEntity;
+import com.skillhub.skillhub.enums.ServiceStatus;
+import com.skillhub.skillhub.booking.BookingEntity;
+import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+import java.util.ArrayList;
+import java.util.List;
+
+@Entity
+@Getter
+@Setter
+@NoArgsConstructor
+@Table(name = "services")
+public class ServiceEntity extends BaseEntity {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "name", nullable = false)
+    private String name;
+
+    @Column(name = "description", nullable = false)
+    private String description;
+
+    @Column(name = "price", nullable = false)
+    private Double price;
+
+    @Column(name = "duration", nullable = false)
+    private String duration;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status", nullable = false)
+    private ServiceStatus status;
+
+    @OneToMany(mappedBy = "service", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<BookingEntity> bookings = new ArrayList<>();
+}
+
+package com.skillhub.skillhub.service;
+
+import com.skillhub.skillhub.service.dto.ServiceRequestDTO;
+import com.skillhub.skillhub.service.dto.ServiceResponseDTO;
+
+import java.util.List;
+
+
+public interface ServiceOfService {
+
+    ServiceResponseDTO createService(ServiceRequestDTO request);
+
+    ServiceResponseDTO getServiceById(Long id);
+
+    ServiceResponseDTO updateService(ServiceRequestDTO request, Long id);
+
+    void deleteService(Long id);
+
+    List<ServiceResponseDTO> getAllService();
+}
+package com.skillhub.skillhub.service;
+
+import com.skillhub.skillhub.enums.ServiceStatus;
+import com.skillhub.skillhub.service.dto.ServiceRequestDTO;
+import com.skillhub.skillhub.service.dto.ServiceResponseDTO;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+
+import java.util.List;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+public class ServiceOfServiceImpl implements ServiceOfService {
+
+    private final ServiceRepository serviceRepository;
+
+    @Override
+    public ServiceResponseDTO createService(ServiceRequestDTO request) {
+        ServiceEntity serviceEntity = new ServiceEntity();
+        serviceEntity.setName(request.getName());
+        serviceEntity.setDescription(request.getDescription());
+        serviceEntity.setPrice(request.getPrice());
+        serviceEntity.setDuration(request.getDuration());
+        serviceEntity.setStatus(ServiceStatus.AVAILABLE);
+
+        ServiceEntity saved = serviceRepository.save(serviceEntity);
+        return mapToResponse(saved);
+    }
+
+
+    @Override
+    public List<ServiceResponseDTO> getAllService() {
+        return serviceRepository.findAll()
+                .stream()
+                .map(this::mapToResponse)
+                .collect(Collectors.toList());
+    }
+
+
+    @Override
+    public ServiceResponseDTO getServiceById(Long id) {
+        ServiceEntity service = serviceRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Service not found with id: " + id));
+        return mapToResponse(service);
+    }
+
+
+    @Override
+    public ServiceResponseDTO updateService(ServiceRequestDTO request, Long id) {
+        ServiceEntity service = serviceRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Service not found with id: " + id));
+
+        service.setName(request.getName());
+        service.setDescription(request.getDescription());
+        service.setPrice(request.getPrice());
+        service.setDuration(request.getDuration());
+        service.setStatus(request.getStatus());
+
+        ServiceEntity updated = serviceRepository.save(service);
+        return mapToResponse(updated);
+    }
+
+    @Override
+    public void deleteService(Long id) {
+        if (!serviceRepository.existsById(id)) {
+            throw new RuntimeException("Service not found with id: " + id);
+        }
+        serviceRepository.deleteById(id);
+    }
+
+    private ServiceResponseDTO mapToResponse(ServiceEntity serviceEntity) {
+        ServiceResponseDTO dto = new ServiceResponseDTO();
+        dto.setId(serviceEntity.getId());
+        dto.setName(serviceEntity.getName());
+        dto.setDescription(serviceEntity.getDescription());
+        dto.setPrice(serviceEntity.getPrice());
+        dto.setDuration(serviceEntity.getDuration());
+        dto.setStatus(serviceEntity.getStatus());
+        return dto;
+    }
+}package com.skillhub.skillhub.service;
+
+import com.skillhub.skillhub.service.dto.ServiceRequestDTO;
+import com.skillhub.skillhub.service.dto.ServiceResponseDTO;
+
+public class ServiceMapper {
+    public static ServiceEntity toEntity (ServiceRequestDTO dto){
+        if (dto == null) return null;
+
+        ServiceEntity entity = new ServiceEntity();
+        entity.setName(dto.getName());
+        entity.setDescription(dto.getDescription());
+        entity.setPrice(dto.getPrice());
+        entity.setDuration(dto.getDuration());
+        entity.setStatus(dto.getStatus());
+
+        return entity;
+    }
+
+    public static ServiceResponseDTO toDTO (ServiceEntity entity){
+        if (entity == null) return null;
+
+        ServiceResponseDTO dto = new ServiceResponseDTO();
+        dto.setId(entity.getId());
+        dto.setName(entity.getName());
+        dto.setDescription(entity.getDescription());
+        dto.setPrice(entity.getPrice());
+        dto.setDuration(entity.getDuration());
+        dto.setStatus(entity.getStatus());
+
+        return dto;
+    }
+}
+package com.skillhub.skillhub.service;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface ServiceRepository extends JpaRepository<ServiceEntity, Long> {
+}
+package com.skillhub.skillhub.service;
+
+import com.skillhub.skillhub.service.dto.ServiceRequestDTO;
+import com.skillhub.skillhub.service.dto.ServiceResponseDTO;
+import io.swagger.v3.oas.annotations.Operation;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+
+import java.net.URI;
+import java.util.List;
+
+@RestController
+@RequiredArgsConstructor
+@RequestMapping("/api/services")
+public class ServiceController {
+
+    private final ServiceOfService service;
+
+
+    @GetMapping("/list")
+    @Operation(summary = "get list of services")
+    @PreAuthorize("hasRole('STAFF') or hasRole('MANAGER') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<List<ServiceResponseDTO>> getAllService() {
+        List<ServiceResponseDTO> users = service.getAllService();
+        if (users.isEmpty()) {
+            return ResponseEntity.noContent().build();
+        }
+        return ResponseEntity.ok(users);
+    }
+
+    @GetMapping("/{id}")
+    @Operation(summary = "get a service by id")
+    @PreAuthorize("hasRole('STAFF') or hasRole('MANAGER') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ServiceResponseDTO> getServiceById(@PathVariable Long id) {
+        return ResponseEntity.ok(service.getServiceById(id));
+    }
+
+
+    @PostMapping("/create")
+    @Operation(summary = "create service")
+    @PreAuthorize("hasRole('MANAGER') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<ServiceResponseDTO> createService(@Valid @RequestBody ServiceRequestDTO request) {
+        ServiceResponseDTO createdService = service.createService(request);
+        URI location = URI.create("/services/" + createdService.getId());
+        return ResponseEntity
+                .created(location)
+                .body(createdService);
+    }
+
+
+    @PutMapping("/{id}")
+    @Operation(summary = "update Service by Id")
+    @PreAuthorize("hasRole('MANAGER') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<Void> updateService(@Valid @RequestBody ServiceRequestDTO requestDto, @PathVariable Long id){
+        service.updateService(requestDto, id);
+        return ResponseEntity.status(HttpStatus.OK).build();
+    }
+
+
+    @DeleteMapping("/{id}")
+    @Operation(summary ="delete Service")
+    @PreAuthorize("hasRole('MANAGER') or hasRole('SUPER_ADMIN')")
+    public ResponseEntity<Void> deleteService(@PathVariable Long id) {
+        service.deleteService(id);
+        return ResponseEntity.status(HttpStatus.OK).build();
+    }
+}
+
+
+

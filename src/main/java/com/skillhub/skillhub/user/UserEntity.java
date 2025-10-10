@@ -20,7 +20,7 @@ import java.util.List;
 @Getter
 @Setter
 @NoArgsConstructor
-@Table(name = "users", uniqueConstraints = @UniqueConstraint(columnNames = "username"))
+@Table(name = "users", uniqueConstraints = @UniqueConstraint(columnNames = "email"))
 @EntityListeners(AuditingEntityListener.class)
 public class UserEntity extends BaseEntity {
     private static final String GENERATOR_NAME = "users_gen";
@@ -40,6 +40,10 @@ public class UserEntity extends BaseEntity {
     @Size(max = 20)
     @Column(name = "last_name", nullable = false, length = 20)
     private String lastName;
+
+//    @Size(max = 20)
+//    @Column(name = "username", nullable = false, length = 20)
+//    private String username;
 
     @Email
     @NotBlank

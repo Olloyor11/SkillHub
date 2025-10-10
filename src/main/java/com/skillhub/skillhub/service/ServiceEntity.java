@@ -1,6 +1,7 @@
 package com.skillhub.skillhub.service;
 //id, userId, serviceId, bookingDate, status, createdAt
 
+import com.skillhub.skillhub.common.BaseEntity;
 import com.skillhub.skillhub.enums.ServiceStatus;
 import com.skillhub.skillhub.booking.BookingEntity;
 import jakarta.persistence.*;
@@ -16,7 +17,7 @@ import java.util.List;
 @Setter
 @NoArgsConstructor
 @Table(name = "services")
-public class ServiceEntity {
+public class ServiceEntity extends BaseEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
